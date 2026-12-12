@@ -9,13 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: docker build -t nlp-ask .
       - name: Run ASGI tests in the image
         run: docker run --rm -v "$PWD/test_app.py:/app/test_app.py:ro" nlp-ask python -m unittest -v
       - name: Check HTTP through the published port
         run: |
-          set -eu
+          set -euo pipefail
           printf 'MODEL=demo\nAPI_KEY=test\nBASE_URL=http://mock:8000/v1\n' > .env
           docker network create nlp
           docker run -d --rm --name mock --network nlp nlp-ask python -c '
@@ -33,5 +33,5 @@ jobs:
                   self.wfile.write(json.dumps({"choices":[{"message":{"content":"Хлорофилл"}}]}).encode())
           HTTPServer(("0.0.0.0",8000),Handler).serve_forever()'
           docker run -d --rm --name proxy --network nlp -p 5555:5555 --env-file .env nlp-ask
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:5555/openapi.json >/dev/null
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://localhost:5555/openapi.json >/dev/null
           curl -fsS -X POST http://localhost:5555/ask -H 'Content-Type: application/json' -d '{"query":"почему трава зелёная"}' | jq -e '. == {"answer":"Хлорофилл"}'
