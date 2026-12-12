@@ -15,6 +15,8 @@ for cell in nb.cells:
     if cell.id == "test":
         break
     if cell.id == "trainer":
+        initial = namespace["model"].classifier.weight.detach().clone()
+        source = source.replace("warmup_ratio=0.1", "warmup_ratio=0.0")
         namespace["data"]["train"] = namespace["data"]["train"].select(range(4))
         namespace["data"]["validation"] = namespace["data"]["validation"].select(range(4))
         source = source.replace("num_train_epochs=3", "num_train_epochs=1, max_steps=1")
@@ -27,8 +29,12 @@ for cell in nb.cells:
 
 trainer = namespace["trainer"]
 assert trainer.state.global_step == 1
+assert not namespace["torch"].equal(initial, trainer.model.classifier.weight)
 assert trainer.state.best_model_checkpoint
-result = trainer.predict(namespace["data"]["validation"], metric_key_prefix="smoke")
-assert result.predictions.shape == (4, 2)
-assert "smoke_accuracy" in result.metrics
+# Exercise the scoring code with four validation records, never the official test.
+source = source.replace('data["test"]', 'data["validation"]').replace("n == 25_000", "n == 4")
+with redirect_stdout(StringIO()):
+    exec(source, namespace)
+assert namespace["out"].predictions.shape == (4, 2)
+assert namespace["accuracy"] == trainer.state.best_metric
 print("Smoke test passed. Full training and final test require a separate run.")
