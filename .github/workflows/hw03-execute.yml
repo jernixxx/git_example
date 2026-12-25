@@ -1,0 +1,54 @@
+name: Execute RAG notebook
+on:
+  push:
+    branches: [nlp-hw03]
+    paths:
+      - 'HW03_RAG.ipynb'
+      - '.github/workflows/hw03-execute.yml'
+permissions:
+  contents: write
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU runtime
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "langchain==0.3.27" "langchain-community==0.3.27" "langchain-huggingface==0.3.1" "datasets==3.6.0" "sentence-transformers==5.0.0" "transformers==4.53.3" "faiss-cpu==1.11.0" "rank-bm25==0.2.2" "pymorphy3==2.0.3" nbformat nbclient ipykernel
+      - name: Execute notebook and verify outputs
+        env:
+          HF_HUB_DISABLE_PROGRESS_BARS: '1'
+          TOKENIZERS_PARALLELISM: 'false'
+        run: |
+          python - <<'PY'
+          import nbformat
+          from nbclient import NotebookClient
+          path = 'HW03_RAG.ipynb'
+          nb = nbformat.read(path, as_version=4)
+          def started(cell, cell_index):
+              print(f'Executing cell {cell_index}', flush=True)
+          def done(cell, cell_index, **kw):
+              print(f'Finished cell {cell_index}', flush=True)
+          NotebookClient(nb, timeout=1500, kernel_name='python3', on_cell_start=started, on_cell_complete=done).execute()
+          nbformat.validate(nb)
+          cells = [c for c in nb.cells if c.cell_type == 'code']
+          assert all(c.execution_count is not None and c.outputs for c in cells)
+          assert not any(o.output_type == 'error' for c in cells for o in c.outputs)
+          assert 'Проверка сквозной RAG-цепочки: OK' in str(cells[-1].outputs)
+          for i, cell in enumerate(cells, 1):
+              print(i, cell.execution_count, [o.output_type for o in cell.outputs])
+          nbformat.write(nb, path)
+          PY
+      - name: Publish executed notebook on assignment branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add HW03_RAG.ipynb
+          git commit -m "Save verified actual notebook execution outputs"
+          git push origin HEAD:nlp-hw03
